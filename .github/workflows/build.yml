@@ -15,8 +15,8 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Install PlatformIO
-        run: pip install platformio
+      - name: Install PlatformIO and ESPTool
+        run: pip install platformio esptool
 
       - name: Fix FastLED Version
         run: |
