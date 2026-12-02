@@ -1,5 +1,5 @@
-//   Developed by ViniciusHNF
-//   GitHub Repository: https://github.com/viniciushnf/ESP32-S3-Bruce-ST7735-1.8
+//   Modified for Push Buttons (No Resistors Needed)
+//   Original by ViniciusHNF
 
 #include "../src/modules/others/battery_information.h"
 #include "core/powerSave.h"
@@ -9,25 +9,22 @@
 // ======================================================
 //          SETTINGS
 // ======================================================
-const int center = 2048;                    // Center of the joystick (ADC 12 bits = 0-4095)
-const int deadzone = 400;                   // Dead zone
 const unsigned long readDelay = 20;         // Time between readings
-const unsigned long firstRepeatDelay = 400; // initial joystick wait
-const unsigned long repeatDelay = 200;      // Continuous repetition of the joystick
+const unsigned long firstRepeatDelay = 400; // Initial button hold wait
+const unsigned long repeatDelay = 200;      // Continuous repetition
 const unsigned long debounceDelay = 50;     // Debounce button
 
 // ======================================================
-//          PINS
+//          PINS (Connect each button between GPIO & GND)
 // ======================================================
 #ifndef SEL_BTN
 #define SEL_BTN 14
 #endif
-#ifndef JOY_X
-#define JOY_X 12
-#endif
-#ifndef JOY_Y
-#define JOY_Y 13
-#endif
+#define BTN_LEFT 12
+#define BTN_RIGHT 13
+#define BTN_UP 17
+#define BTN_DOWN 18
+
 #ifndef TFT_BL
 #define TFT_BL 4
 #endif
@@ -42,7 +39,7 @@ volatile bool rightPress_flag = false;
 volatile bool slPress_flag = false;
 
 // ======================================================
-//          JOYSTICK CONTROLLER
+//          DIRECTION CONTROLLER
 // ======================================================
 enum JoyDirection { JOY_NONE, JOY_LEFT, JOY_RIGHT, JOY_UP, JOY_DOWN };
 JoyDirection currentDirection = JOY_NONE;
@@ -58,19 +55,17 @@ bool stableButtonState = HIGH;
 unsigned long lastDebounceTime = 0;
 
 // ======================================================
-// SETUP GPIO
+// SETUP GPIO (Using Internal Pull-ups - No Resistors Needed!)
 // ======================================================
 void _setup_gpio() {
-    pinMode(SEL_BTN, INPUT_PULLUP); // button
-    pinMode(JOY_X, INPUT);          // Analog X
-    pinMode(JOY_Y, INPUT);          // Analog Y
+    pinMode(SEL_BTN, INPUT_PULLUP);
+    pinMode(BTN_LEFT, INPUT_PULLUP);
+    pinMode(BTN_RIGHT, INPUT_PULLUP);
+    pinMode(BTN_UP, INPUT_PULLUP);
+    pinMode(BTN_DOWN, INPUT_PULLUP);
 
-    analogReadResolution(12);
-
-    analogSetAttenuation(ADC_11db); // Improves ADC stability.
-
-    pinMode(TFT_BL, OUTPUT);    // Backlight OUTPUT
-    digitalWrite(TFT_BL, HIGH); // Backlight HIGHT
+    pinMode(TFT_BL, OUTPUT);
+    digitalWrite(TFT_BL, HIGH);
 
     bruceConfig.colorInverted = 0;
     bruceConfigPins.rotation = 1;
@@ -91,26 +86,13 @@ int getBattery() { return Battery_information::getBatteryPercentage(); }
 void _setBrightness(uint8_t brightval) { analogWrite(TFT_BL, brightval); }
 
 // ======================================================
-//          ADC Smoothed Reading
+//          Button Direction Detection
 // ======================================================
-int smoothAnalogRead(uint8_t pin) {
-    long total = 0;
-    for (int i = 0; i < 4; i++) { total += analogRead(pin); }
-    return total / 4;
-}
-
-// ======================================================
-//          Joystick Direction Detection
-// ======================================================
-JoyDirection readJoystickDirection() {
-    int x = smoothAnalogRead(JOY_X);
-    int y = smoothAnalogRead(JOY_Y);
-
-    if (x < center - deadzone) { return JOY_RIGHT; } // X-axis
-    if (x > center + deadzone) { return JOY_LEFT; }  // X-axis
-
-    if (y < center - deadzone) { return JOY_DOWN; } // Y-axis
-    if (y > center + deadzone) { return JOY_UP; }   // Y-axis
+JoyDirection readButtonDirection() {
+    if (digitalRead(BTN_RIGHT) == LOW) { return JOY_RIGHT; }
+    if (digitalRead(BTN_LEFT) == LOW)  { return JOY_LEFT; }
+    if (digitalRead(BTN_DOWN) == LOW)  { return JOY_DOWN; }
+    if (digitalRead(BTN_UP) == LOW)    { return JOY_UP; }
     return JOY_NONE;
 }
 
@@ -129,28 +111,15 @@ void triggerDirectionEvent(JoyDirection dir) {
 
 void joystickMap() {
     if (menuOptionLabel == "Main Menu") {
-        // EscPress = downPress_flag; // Down
         PrevPress = leftPress_flag;  // Left
         NextPress = rightPress_flag; // Right
-
-        // if (upPress_flag) {
-        //     OpenQuickAccess = true;
-        // } else {
-        //     OpenQuickAccess = false;
-        // }
     } else {
         PrevPress = upPress_flag;    // Up
         NextPress = downPress_flag;  // Down
-        EscPress = leftPress_flag;   // Left
+        EscPress = leftPress_flag;   // Left (Back)
         DownPress = rightPress_flag; // Right
         OpenQuickAccess = false;
     }
-
-    // Serial.print("menuOptionType: '");
-    // Serial.print(menuOptionType); // Returns the menu index. Ex: Main Menu is 0, WiFi is 1, WiFi Atks is 2.
-    // Serial.print("' - menuOptionLabel: '");
-    // Serial.print(menuOptionLabel); // Returns the menu type. Ex: Main Menu, WiFi, BLE.
-    // Serial.println("'");
 }
 
 // ======================================================
@@ -158,21 +127,19 @@ void joystickMap() {
 // ======================================================
 void InputHandler(void) {
     unsigned long now = millis();
-    if (now - lastReadTime < readDelay) { return; } // Limits reading rate
+    if (now - lastReadTime < readDelay) { return; }
     lastReadTime = now;
 
     // ==================================================
-    // JOYSTICK
+    // DIRECTION BUTTONS
     // ==================================================
-    JoyDirection newDirection = readJoystickDirection();
+    JoyDirection newDirection = readButtonDirection();
     if (newDirection != currentDirection) {
         currentDirection = newDirection;
-        lastMoveTime = now; // Reset timers
+        lastMoveTime = now;
         firstRepeat = true;
         if (newDirection != JOY_NONE) { triggerDirectionEvent(newDirection); }
-    }
-
-    else if (newDirection != JOY_NONE) {
+    } else if (newDirection != JOY_NONE) {
         unsigned long delayTime = firstRepeat ? firstRepeatDelay : repeatDelay;
         if (now - lastMoveTime >= delayTime) {
             triggerDirectionEvent(newDirection);
@@ -182,7 +149,7 @@ void InputHandler(void) {
     }
 
     // ==================================================
-    //          Select button with debounce.
+    //          Select button with debounce
     // ==================================================
     bool reading = digitalRead(SEL_BTN);
     if (reading != lastButtonReading) { lastDebounceTime = now; }
@@ -198,20 +165,10 @@ void InputHandler(void) {
     //          EVENT SUBMISSION
     // ==================================================
     if (upPress_flag || downPress_flag || leftPress_flag || rightPress_flag || slPress_flag) {
-
         AnyKeyPress = true;
-
-        // PrevPress = upPress_flag;    // Up default
-        // NextPress = downPress_flag;  // Down default
-        // EscPress = leftPress_flag;   // Left default
-        // DownPress = rightPress_flag; // Right default
-        // SelPress = slPress_flag;     // Select default
-
         joystickMap();
+        SelPress = slPress_flag;
 
-        SelPress = slPress_flag; // Select
-
-        // Clear flags
         upPress_flag = false;
         downPress_flag = false;
         leftPress_flag = false;
@@ -225,3 +182,4 @@ void InputHandler(void) {
 // ======================================================
 void powerOff() {}
 void checkReboot() {}
+
