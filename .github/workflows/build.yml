@@ -18,6 +18,10 @@ jobs:
       - name: Install PlatformIO
         run: pip install platformio
 
+      - name: Fix FastLED Version
+        run: |
+          sed -i 's/fastled\/FastLED.*/fastled\/FastLED @ 3.9.4/g' bruce-firmware/platformio.ini
+
       - name: Build Firmware
         run: |
           cd bruce-firmware
